@@ -58,7 +58,7 @@ export function readIssue(value: unknown): { id: string; fingerprint: string; po
   };
 }
 
-function keepRepresentatives(groups: ReturnType<typeof formGroups>): Block[] {
+export function keepRepresentatives(groups: ReturnType<typeof formGroups>): Block[] {
   const blocks: Block[] = [];
   for (const group of groups) {
     const buckets = new Map<string, typeof group.included>();

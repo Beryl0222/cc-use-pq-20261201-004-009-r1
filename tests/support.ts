@@ -10,6 +10,7 @@ import type { Question, Revision } from "../src/editing/question.js";
 import type { Decision, ReviewState, Vote } from "../src/editing/review.js";
 import type { Annotation, Taxonomy, Span, SpanKind } from "../src/editing/taxonomy.js";
 import type { CorpusRow, Manifest, Plan } from "../src/publication/plan.js";
+import type { RoundView } from "../src/publication/rounds.js";
 
 export const taxonomy: Taxonomy = {
   id: "science",
@@ -150,6 +151,47 @@ export async function session() {
     return { rows, text, contentType: response.headers.get("content-type") };
   }
 
+  async function registerRecipient(id: string, name = `团队-${id}`) {
+    return post<{ id: string; name: string }>("/v1/recipients", { id, name }, "publisher");
+  }
+
+  async function startRound(
+    recipient: string,
+    id: string,
+    options: { budget?: { maxNodes: number; maxMillis: number } } = {},
+  ) {
+    return post<RoundView>("/v1/release-rounds", {
+      id, recipient, policy, ...(options.budget ? { budget: options.budget } : {}),
+    }, "publisher");
+  }
+
+  async function round(id: string, who: Who = "publisher") {
+    return get<RoundView>(`/v1/release-rounds/${id}`, who);
+  }
+
+  async function advanceRound(id: string, budget?: { maxNodes: number; maxMillis: number }) {
+    return post<RoundView>(`/v1/release-rounds/${id}/advance`, budget ?? {}, "publisher", 200);
+  }
+
+  async function refreshRound(id: string) {
+    return post<RoundView>(`/v1/release-rounds/${id}/refresh`, {}, "publisher", 200);
+  }
+
+  async function issueRound(id: string, releaseId: string) {
+    return post<{ release: Edition; allocation: Record<string, string>; coverage: unknown[]; status: string }>(
+      `/v1/release-rounds/${id}/issue`, { releaseId }, "publisher");
+  }
+
+  async function claim(release: string, recipient: string) {
+    return post<{ credential: string; replayed: boolean; claimedAt: string }>(
+      "/v1/release-claims", { release, recipient }, "publisher");
+  }
+
+  async function exposure(recipient: string, who: Who = "publisher") {
+    return get<{ recipient: string; items: string[]; content: string[]; relations: string[] }>(
+      `/v1/recipients/${recipient}/exposure`, who);
+  }
+
   await open();
   return {
     database,
@@ -165,6 +207,14 @@ export async function session() {
     agree,
     preview,
     rows,
+    registerRecipient,
+    startRound,
+    round,
+    advanceRound,
+    refreshRound,
+    issueRound,
+    claim,
+    exposure,
     async dispose() {
       await close();
       await rm(dir, { recursive: true, force: true });

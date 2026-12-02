@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { Problem } from "../errors.js";
 import { Workspace } from "../editing/workspace.js";
 import { Editions } from "../publication/editions.js";
+import { RoundEngine } from "../publication/rounds.js";
 import { Corpus } from "../storage/corpus.js";
 import { Accounts } from "./accounts.js";
 import { bodyOf, queryOf, reply, requestSignature, sendError } from "./http.js";
@@ -19,7 +20,8 @@ export function createCorpusServer(options: ServerOptions) {
   const corpus = new Corpus(options.database);
   const clock = options.clock ?? (() => new Date().toISOString());
   const workspace = new Workspace(corpus, clock);
-  const routes = new Routes(workspace, new Editions(corpus, workspace, clock));
+  const rounds = new RoundEngine(corpus, workspace, clock);
+  const routes = new Routes(workspace, new Editions(corpus, workspace, clock), rounds);
 
   async function request(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const raw = req.url ?? "";

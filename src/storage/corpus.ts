@@ -355,4 +355,130 @@ export class Corpus {
       id, partition,
     ).map((row) => decode<CorpusRow>(row.document));
   }
+
+  addRecipient(recipient: { id: string; name: string; actor: string; at: string }): void {
+    this.run("INSERT INTO recipients VALUES (?, ?, ?, ?)",
+      recipient.id, recipient.name, recipient.actor, recipient.at);
+  }
+
+  recipient(id: string): { id: string; name: string; actor: string; createdAt: string } | undefined {
+    const row = this.one<{ id: string; name: string; actor: string; createdAt: string }>(
+      "SELECT id, name, actor, created_at AS createdAt FROM recipients WHERE id = ?", id,
+    );
+    return row;
+  }
+
+  recipients(after: string, limit: number) {
+    return this.all<{ id: string; name: string; actor: string; createdAt: string }>(
+      "SELECT id, name, actor, created_at AS createdAt FROM recipients WHERE id > ? ORDER BY id LIMIT ?",
+      after, limit,
+    );
+  }
+
+  claim(row: { release: string; recipient: string; credential: string; actor: string; at: string }): void {
+    this.run("INSERT INTO release_claims VALUES (?, ?, ?, ?, ?)",
+      row.release, row.recipient, row.credential, row.actor, row.at);
+  }
+
+  claimRecord(release: string, recipient: string): { credential: string; claimedAt: string } | undefined {
+    return this.one<{ credential: string; claimedAt: string }>(
+      "SELECT credential, claimed_at AS claimedAt FROM release_claims WHERE release = ? AND recipient = ?",
+      release, recipient,
+    );
+  }
+
+  claimsOf(recipient: string): { release: string; claimedAt: string }[] {
+    return this.all<{ release: string; claimedAt: string }>(
+      "SELECT release, claimed_at AS claimedAt FROM release_claims WHERE recipient = ? ORDER BY release",
+      recipient,
+    );
+  }
+
+  addExposure(rows: { recipient: string; item: string; kind: "content" | "relation"; release: string; at: string }[]): void {
+    for (const row of rows) {
+      this.run(
+        "INSERT OR IGNORE INTO exposure_facts VALUES (?, ?, ?, ?, ?)",
+        row.recipient, row.item, row.kind, row.release, row.at,
+      );
+    }
+  }
+
+  exposureOf(recipient: string): { item: string; kind: "content" | "relation" }[] {
+    return this.all<{ item: string; kind: "content" | "relation" }>(
+      "SELECT DISTINCT item, kind FROM exposure_facts WHERE recipient = ? ORDER BY item, kind",
+      recipient,
+    );
+  }
+
+  saveRound(id: string, recipient: string, document: unknown, at: string): void {
+    this.run(
+      `INSERT INTO release_rounds (id, recipient, document, updated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET document = excluded.document, updated_at = excluded.updated_at`,
+      id, recipient, JSON.stringify(document), at,
+    );
+  }
+
+  round(id: string): { id: string; recipient: string; document: unknown; updatedAt: string } | undefined {
+    const row = this.one<{ id: string; recipient: string; document: string; updatedAt: string }>(
+      "SELECT id, recipient, document, updated_at AS updatedAt FROM release_rounds WHERE id = ?", id,
+    );
+    return row && { ...row, document: decode(row.document) };
+  }
+
+  rounds(recipient: string, after: string, limit: number) {
+    return this.all<{ id: string; recipient: string; document: string; updatedAt: string }>(
+      `SELECT id, recipient, document, updated_at AS updatedAt FROM release_rounds
+       WHERE recipient = ? AND id > ? ORDER BY id LIMIT ?`, recipient, after, limit,
+    ).map((row) => ({ id: row.id, recipient: row.recipient, updatedAt: row.updatedAt, document: decode(row.document) }));
+  }
+
+  allRounds(after: string, limit: number) {
+    return this.all<{ id: string; recipient: string; document: string; updatedAt: string }>(
+      `SELECT id, recipient, document, updated_at AS updatedAt FROM release_rounds
+       WHERE id > ? ORDER BY id LIMIT ?`, after, limit,
+    ).map((row) => ({ id: row.id, recipient: row.recipient, updatedAt: row.updatedAt, document: decode(row.document) }));
+  }
+
+  putRoundFact(round: string, factKey: string, kind: "group", reused: boolean, document: unknown): void {
+    this.run(
+      `INSERT INTO round_facts (round, fact_key, kind, reused, document) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(round, fact_key) DO UPDATE SET reused = excluded.reused, document = excluded.document`,
+      round, factKey, kind, Number(reused), JSON.stringify(document),
+    );
+  }
+
+  roundFact(round: string, factKey: string): { kind: "group"; reused: boolean; document: unknown } | undefined {
+    const row = this.one<{ kind: "group"; reused: number; document: string }>(
+      "SELECT kind, reused, document FROM round_facts WHERE round = ? AND fact_key = ?", round, factKey,
+    );
+    return row && { kind: row.kind, reused: Boolean(row.reused), document: decode(row.document) };
+  }
+
+  roundFacts(round: string): { factKey: string; kind: "group"; reused: boolean; document: unknown }[] {
+    return this.all<{ fact_key: string; kind: "group"; reused: number; document: string }>(
+      "SELECT fact_key, kind, reused, document FROM round_facts WHERE round = ? ORDER BY fact_key", round,
+    ).map((row) => ({ factKey: row.fact_key, kind: row.kind, reused: Boolean(row.reused), document: decode(row.document) }));
+  }
+
+  allCandidates(taxonomy: string): Candidate[] {
+    const limit = 1000;
+    const result: Candidate[] = [];
+    let after = "";
+    for (;;) {
+      const page = this.all<CandidateRow>(
+        selectCandidate + " WHERE r.taxonomy = ? AND q.withdrawn = 0 AND q.id > ? ORDER BY q.id LIMIT ?",
+        taxonomy, after, limit,
+      ).map(candidateOf);
+      result.push(...page);
+      if (page.length < limit) {
+        return result;
+      }
+      after = page.at(-1)!.question.id;
+    }
+  }
+
+  questionRevision(item: string, revision: number) {
+    const row = this.one<RevisionRow>("SELECT * FROM revisions WHERE item = ? AND number = ?", item, revision);
+    return row && revisionOf(row);
+  }
 }

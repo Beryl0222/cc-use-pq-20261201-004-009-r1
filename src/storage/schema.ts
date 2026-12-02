@@ -92,6 +92,48 @@ CREATE TABLE requests (
 ) STRICT;
 `;
 
+const schemaV2 = `
+CREATE TABLE recipients (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  created_at TEXT NOT NULL
+) STRICT;
+CREATE TABLE release_claims (
+  release TEXT NOT NULL REFERENCES releases(id),
+  recipient TEXT NOT NULL REFERENCES recipients(id),
+  credential TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  claimed_at TEXT NOT NULL,
+  PRIMARY KEY (release, recipient)
+) STRICT;
+CREATE INDEX release_claims_by_recipient ON release_claims(recipient, release);
+CREATE TABLE exposure_facts (
+  recipient TEXT NOT NULL REFERENCES recipients(id),
+  item TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('content', 'relation')),
+  release TEXT NOT NULL REFERENCES releases(id),
+  at TEXT NOT NULL,
+  PRIMARY KEY (recipient, item, release)
+) STRICT;
+CREATE INDEX exposure_facts_by_recipient ON exposure_facts(recipient, item);
+CREATE TABLE release_rounds (
+  id TEXT PRIMARY KEY,
+  recipient TEXT NOT NULL REFERENCES recipients(id),
+  document TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+) STRICT;
+CREATE INDEX release_rounds_by_recipient ON release_rounds(recipient, id);
+CREATE TABLE round_facts (
+  round TEXT NOT NULL REFERENCES release_rounds(id),
+  fact_key TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('group')),
+  reused INTEGER NOT NULL CHECK (reused IN (0, 1)),
+  document TEXT NOT NULL,
+  PRIMARY KEY (round, fact_key)
+) STRICT;
+`;
+
 export function initialize(db: DatabaseSync): void {
   db.exec("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;");
   const version = () => Number(db.prepare("PRAGMA user_version").get()?.user_version);
@@ -102,8 +144,9 @@ export function initialize(db: DatabaseSync): void {
       const current = version();
       if (current === 0) {
         db.exec(schema);
-        db.exec("PRAGMA user_version = 1");
-      } else if (current !== 1) {
+        db.exec(schemaV2);
+        db.exec("PRAGMA user_version = 2");
+      } else if (current !== 2) {
         throw new Error(`不支持的语料数据库版本 ${current}`);
       }
       db.exec("COMMIT");
@@ -111,7 +154,21 @@ export function initialize(db: DatabaseSync): void {
       db.exec("ROLLBACK");
       throw error;
     }
-  } else if (initial !== 1) {
+  } else if (initial === 1) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      if (version() === 1) {
+        db.exec(schemaV2);
+        db.exec("PRAGMA user_version = 2");
+      } else if (version() !== 2) {
+        throw new Error(`不支持的语料数据库版本 ${version()}`);
+      }
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  } else if (initial !== 2) {
     throw new Error(`不支持的语料数据库版本 ${initial}`);
   }
   db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;");

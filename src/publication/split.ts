@@ -70,6 +70,10 @@ function objective(current: readonly number[], totals: readonly number[], policy
   return deficit * (101 * (totals.length + 1)) + deviation + totalDeviation;
 }
 
+export function objectiveScore(current: readonly number[], totals: readonly number[], policy: SplitPolicy): number {
+  return objective(current, totals, policy);
+}
+
 function shift(current: readonly number[], counts: readonly number[], direction: number): number[] {
   return current.map((value, index) => value + direction * counts[index]!);
 }
